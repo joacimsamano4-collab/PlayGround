@@ -1,5 +1,6 @@
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js';
 (() => {
-  const canvas=document.getElementById('world'),ctx=canvas.getContext('2d',{alpha:false});
+  const canvas=document.getElementById('world');
   const $=id=>document.getElementById(id), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const islands=[
     {name:'Costa del Amanecer',short:'COSTA DEL AMANECER',levels:'Niveles 1—30',color:'#d5c58a',grass:'#7eaa76',tree:'#347c69',sky:['#8ebfc0','#e5c79b'],symbol:'☼',enemy:'Cangrejo de arena',boss:'Rey Cangrejo',bossName:'REY CANGREJO',unlock:1},
@@ -14,7 +15,52 @@
   let started=false,paused=false,keys={},lastTime=0,toastTimer,attackCooldown=0,combo=0,comboTime=0,player={x:0,z:4,faceX:0,faceZ:-1,walk:0,dodge:0,invuln:0,block:false,transform:0,shield:0,intangible:0,attack:0};
   let enemies=[],effects=[],cooldowns={Z:0,X:0,C:0,V:0,SHIFT:0},npc={x:0,z:-4},boat={x:8,z:3};let worldW=0,worldH=0,dpr=1;
   function persist(){localStorage.setItem('destino-save',JSON.stringify(save))}
-  function resize(){dpr=Math.min(window.devicePixelRatio||1,1.5);worldW=canvas.clientWidth;worldH=canvas.clientHeight;canvas.width=Math.round(worldW*dpr);canvas.height=Math.round(worldH*dpr);ctx.setTransform(dpr,0,0,dpr,0,0)}window.addEventListener('resize',resize);resize();
+  let renderer,scene,camera,world3D=null,playerMesh=null,enemyMeshes=new Map(),npcMesh=null,boatMesh=null,effectMeshes=[];
+  function resize(){
+    dpr=Math.min(window.devicePixelRatio||1,1.35);worldW=canvas.clientWidth;worldH=canvas.clientHeight;
+    canvas.width=Math.round(worldW*dpr);canvas.height=Math.round(worldH*dpr);
+    renderer.setSize(worldW,worldH,false);renderer.setPixelRatio(dpr);camera.aspect=worldW/worldH;camera.updateProjectionMatrix();
+  }
+  function mat(color,rough=.75){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:.03})}
+  function box(parent,name,size,pos,color,rotation=0){const m=new THREE.Mesh(new THREE.BoxGeometry(...size),mat(color));m.name=name;m.position.set(...pos);m.rotation.y=rotation;parent.add(m);return m}
+  function makeCharacter(parent,color,boss=false){
+    const g=new THREE.Group();
+    const bodyColor=boss?'#805345':color;
+    box(g,'body',[.75,1.05,.48],[0,1.18,0],bodyColor);
+    box(g,'head',[.62,.62,.62],[0,2.05,0],'#d9a980');
+    box(g,'hair',[.68,.18,.68],[0,2.43,0],'#3a3128');
+    box(g,'legL',[.24,.7,.28],[-.22,.38,.02],'#263f48');
+    box(g,'legR',[.24,.7,.28],[.22,.38,.02],'#263f48');
+    box(g,'armL',[.22,.8,.22],[-.58,1.18,0],bodyColor);
+    box(g,'armR',[.22,.8,.22],[.58,1.18,0],bodyColor);
+    box(g,'shadow',[1.1,.04,1.1],[0,.04,0],'#000000');g.children[g.children.length-1].material=mat('#000000');g.children[g.children.length-1].material.transparent=true;g.children[g.children.length-1].material.opacity=.18;
+    parent.add(g);return g;
+  }
+  function init3D(){
+    renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    scene=new THREE.Scene();scene.fog=new THREE.FogExp2('#78aeb0',.012);
+    camera=new THREE.PerspectiveCamera(48,1,.1,200);camera.position.set(13,13,16);camera.lookAt(0,0,0);
+    scene.add(new THREE.HemisphereLight('#d9eff1','#5e6d55',2));
+    const sun=new THREE.DirectionalLight('#fff1c7',2.4);sun.position.set(-12,18,10);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-18;sun.shadow.camera.right=18;sun.shadow.camera.top=18;sun.shadow.camera.bottom=-18;scene.add(sun);
+    world3D=new THREE.Group();scene.add(world3D);buildWorld();
+  }
+  function buildWorld(){world3D.clear();enemyMeshes=new Map();effectMeshes=[];
+    scene.background=new THREE.Color(islands[save.island].sky[0]);scene.fog=new THREE.Fog(islands[save.island].sky[0],28,70);
+    const sea=new THREE.Mesh(new THREE.CylinderGeometry(32,32,.25,32),mat('#3e8588'));sea.position.y=-.35;sea.receiveShadow=true;world3D.add(sea);
+    const beach=new THREE.Mesh(new THREE.CylinderGeometry(23,24,1.1,32),mat(islands[save.island].color));beach.position.y=.15;beach.receiveShadow=true;world3D.add(beach);
+    const grass=new THREE.Mesh(new THREE.CylinderGeometry(19.5,21,.9,32),mat(islands[save.island].grass));grass.position.y=.75;grass.receiveShadow=true;world3D.add(grass);
+    for(let i=0;i<18;i++){const a=i*2.399;const r=7+(i%5)*2.3;const x=Math.cos(a)*r,z=Math.sin(a)*r;makeTree(world3D,x,z)}
+    npcMesh=makeCharacter(world3D,'#b58b58',false);npcMesh.position.set(npc.x,1,npc.z);
+    boatMesh=makeBoat(world3D);boatMesh.position.set(boat.x,.6,boat.z);
+    playerMesh=makeCharacter(world3D,'#4f958c',false);syncWorldObjects();
+  }
+  function makeTree(parent,x,z){const g=new THREE.Group();const trunk=box(g,'trunk',[.55,2.1,.55],[0,1.05,0],'#735b41');trunk.castShadow=true;for(let i=0;i<3;i++){const crown=new THREE.Mesh(new THREE.ConeGeometry(1.45-i*.22,2.2,7),mat(islands[save.island].tree));crown.position.y=2.1+i*.7;crown.castShadow=true;g.add(crown)}g.position.set(x,0,z);parent.add(g)}
+  function makeBoat(parent){const g=new THREE.Group();box(g,'hull',[3.2,.7,1.5],[0,.35,0],'#70472f');box(g,'deck',[2.2,.18,1.25],[0,.82,0],'#d6b979');const sail=new THREE.Mesh(new THREE.ConeGeometry(1.5,3.4,3),mat('#f0e0ae'));sail.position.set(0,2.5,.1);sail.rotation.z=.8;g.add(sail);parent.add(g);return g}
+  function syncWorldObjects(){
+    if(!playerMesh)return;playerMesh.position.set(player.x,1,player.z);playerMesh.rotation.y=Math.atan2(player.faceX,player.faceZ);
+    enemyMeshes.forEach((mesh,e)=>{mesh.position.set(e.x,1,e.z);mesh.rotation.y=Math.atan2(e.x-player.x,e.z-player.z);mesh.visible=enemies.includes(e)});
+    for(const e of enemies){if(!enemyMeshes.has(e)){const m=makeCharacter(world3D,e.boss?'#805345':'#c98b54',e.boss);if(e.boss)m.scale.setScalar(1.45);enemyMeshes.set(e,m)}enemyMeshes.get(e).position.set(e.x,1,e.z)}
+  }
   function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2200)}
   function makeEnemy(type='normal',x,z){const i=save.island,boss=type==='boss';return {x,z,hp:boss?500+save.island*400:70+save.island*35,maxHp:boss?500+save.island*400:70+save.island*35,type,boss,name:boss?islands[i].boss:islands[i].enemy,attack:0,hit:0,stun:0,bleed:0,slow:0,angle:Math.random()*6.28}}
   function spawnEnemies(){enemies=[];for(let j=0;j<4;j++)enemies.push(makeEnemy('normal',-6+j*4,-1+(j%2)*4));if(!save.bosses.includes(save.island))enemies.push(makeEnemy('boss',5,-5))}
@@ -44,25 +90,16 @@
     save.energy=Math.max(0,save.energy);updateUI();persist()}
   function dodge(){if(!started||paused)return;if(cooldowns.SHIFT>0)return;cooldowns.SHIFT=3;player.dodge=.25;player.invuln=.55;player.x=clamp(player.x+player.faceX*2.5,-10,10);player.z=clamp(player.z+player.faceZ*2.5,-9,9);effects.push({type:'dash',x:player.x,z:player.z,t:.4,color:'#8bdacb'})}
   function damagePlayer(n){if(player.invuln>0||player.dodge>0)return;if(player.block){n*=.22;save.energy=Math.max(0,save.energy-2)}if(player.shield>0)n*=.35;save.hp-=n;if(save.hp<=0){save.hp=save.maxHp*.5;save.money=Math.max(0,save.money-30);player.x=0;player.z=4;toast('Te han derrotado. Regresas a la costa. −30 ◈')}updateUI()}
-  function screen(x,z,y=0){const scale=Math.min(worldW,worldH)/23;return {x:worldW/2+(x-player.x)*scale*.83,y:worldH*.52+(z-player.z)*scale*.48-y*scale}}
-  function polygon(points,fill,stroke){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
-  function drawTree(x,z,variant=0){let p=screen(x,z),s=Math.min(worldW,worldH)/23;ctx.fillStyle='rgba(10,23,22,.22)';ctx.beginPath();ctx.ellipse(p.x,p.y+2,9*s/30,3*s/30,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#735b41';ctx.fillRect(p.x-2*s/30,p.y-20*s/30,4*s/30,20*s/30);ctx.fillStyle=islands[save.island].tree;for(let j=0;j<3;j++){ctx.beginPath();ctx.moveTo(p.x,p.y-(24+j*8)*s/30);ctx.lineTo(p.x-(13-j*2)*s/30,p.y-(8+j*8)*s/30);ctx.lineTo(p.x+(13-j*2)*s/30,p.y-(8+j*8)*s/30);ctx.closePath();ctx.fill()}}
-  function drawCharacter(x,z,color,kind='player',name=''){const p=screen(x,z),s=Math.max(19,Math.min(worldW,worldH)/23);ctx.save();ctx.translate(p.x,p.y);ctx.fillStyle='rgba(4,14,17,.25)';ctx.beginPath();ctx.ellipse(0,2,s*.28,s*.11,0,0,7);ctx.fill();if(kind==='player'){let stride=Math.sin(player.walk*12)*2;ctx.fillStyle='#172e37';ctx.fillRect(-s*.14,-s*.33+stride,s*.11,s*.26);ctx.fillRect(s*.03,-s*.33-stride,s*.11,s*.26);ctx.fillStyle=player.transform>0?'#e6c674':'#4f958c';ctx.beginPath();ctx.moveTo(-s*.21,-s*.62);ctx.lineTo(s*.2,-s*.62);ctx.lineTo(s*.17,-s*.25);ctx.lineTo(-s*.17,-s*.25);ctx.fill();ctx.fillStyle='#d9a980';ctx.beginPath();ctx.arc(0,-s*.74,s*.14,0,Math.PI*2);ctx.fill();ctx.fillStyle='#2a3d39';ctx.beginPath();ctx.arc(0,-s*.79,s*.15,Math.PI,Math.PI*2);ctx.fill();ctx.strokeStyle='#e6d4a7';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(s*.18,-s*.53);ctx.lineTo(s*.32,-s*.35);ctx.stroke();if(player.block){ctx.strokeStyle='#9bded5';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,-s*.45,s*.37,-1.2,1.2);ctx.stroke()}}else if(kind==='boss'){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(-s*.37,-s*.15);ctx.lineTo(-s*.34,-s*.83);ctx.lineTo(-s*.18,-s*.97);ctx.lineTo(0,-s*.78);ctx.lineTo(s*.17,-s*1.02);ctx.lineTo(s*.34,-s*.8);ctx.lineTo(s*.38,-s*.15);ctx.closePath();ctx.fill();ctx.fillStyle='#f2d98e';ctx.fillRect(-s*.18,-s*.68,s*.08,s*.06);ctx.fillRect(s*.1,-s*.68,s*.08,s*.06)}else{ctx.fillStyle=color;ctx.beginPath();ctx.ellipse(0,-s*.28,s*.28,s*.2,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#34423a';ctx.beginPath();ctx.arc(-s*.16,-s*.39,s*.12,0,Math.PI*2);ctx.arc(s*.16,-s*.39,s*.12,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d7c58a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-s*.19,-s*.39);ctx.lineTo(-s*.3,-s*.51);ctx.moveTo(s*.19,-s*.39);ctx.lineTo(s*.3,-s*.51);ctx.stroke()}
-    ctx.restore();if(name){const y=p.y-(kind==='boss'?s*1.15:s*.67);ctx.font=`${kind==='boss'?'bold 9':'8'}px DM Mono, monospace`;ctx.textAlign='center';ctx.fillStyle='#edf3e8';ctx.fillText(name.toUpperCase(),p.x,y);if(kind==='boss'){ctx.fillStyle='rgba(8,16,18,.7)';ctx.fillRect(p.x-26,y+4,52,4);ctx.fillStyle='#e27163';ctx.fillRect(p.x-26,y+4,52*Math.max(0,arguments[5]||1),4)}}}
-  function render(t){const w=worldW,h=worldH,land=islands[save.island];let sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,land.sky[0]);sky.addColorStop(.52,land.sky[1]);sky.addColorStop(.53,'#4e9c9b');sky.addColorStop(1,'#23656b');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);let sun=ctx.createRadialGradient(w*.72,h*.22,4,w*.72,h*.22,105);sun.addColorStop(0,'rgba(255,231,171,.44)');sun.addColorStop(1,'rgba(255,231,171,0)');ctx.fillStyle=sun;ctx.fillRect(w*.55,h*.05,w*.35,h*.35);
-    // distant islands and sea reflections
-    for(let i=0;i<18;i++){let xx=((i*137+(t*.008)%w)%w),yy=h*.48+(i%4)*8;ctx.fillStyle='rgba(222,226,184,.17)';ctx.fillRect(xx,yy,18+(i%5)*6,1)}
-    // island beach and grassy plateau
-    ctx.fillStyle='rgba(13,39,41,.24)';ctx.beginPath();ctx.ellipse(w*.5,h*.62,w*.44,h*.26,0,0,7);ctx.fill();ctx.fillStyle=land.color;ctx.beginPath();ctx.ellipse(w*.5,h*.59,w*.43,h*.24,0,0,7);ctx.fill();ctx.fillStyle=land.grass;ctx.beginPath();ctx.ellipse(w*.5,h*.57,w*.385,h*.205,0,0,7);ctx.fill();
-    // paths
-    ctx.strokeStyle='rgba(236,215,157,.45)';ctx.lineWidth=Math.max(10,w*.012);ctx.beginPath();ctx.moveTo(w*.5,h*.62);ctx.quadraticCurveTo(w*.48,h*.53,w*.5,h*.48);ctx.stroke();
-    for(let n=0;n<13;n++){let x=-10+(n*37%20),z=-8+(n*19%15);drawTree(x,z,n)}
-    // props landmarks
-    let np=screen(npc.x,npc.z);ctx.fillStyle='#705039';ctx.fillRect(np.x-7,np.y-18,14,18);ctx.fillStyle='#d5aa6c';ctx.beginPath();ctx.arc(np.x,np.y-22,7,0,7);ctx.fill();ctx.fillStyle='#f0e0ae';ctx.font='9px DM Mono';ctx.textAlign='center';ctx.fillText('MAESTRO',np.x,np.y-34);
-    let bp=screen(boat.x,boat.z);ctx.fillStyle='#70472f';ctx.beginPath();ctx.moveTo(bp.x-16,bp.y-8);ctx.lineTo(bp.x+16,bp.y-8);ctx.lineTo(bp.x+10,bp.y+1);ctx.lineTo(bp.x-10,bp.y+1);ctx.fill();ctx.strokeStyle='#d7c99b';ctx.beginPath();ctx.moveTo(bp.x,bp.y-8);ctx.lineTo(bp.x,bp.y-26);ctx.lineTo(bp.x+12,bp.y-11);ctx.stroke();
-    let drawables=enemies.map(e=>({z:e.z,fn:()=>{const c=e.boss?'#805345':['#c98b54','#6eaa7c','#c86f48','#a39bd2'][save.island];drawCharacter(e.x,e.z,c,e.boss?'boss':'enemy',e.name);if(e.boss){let p=screen(e.x,e.z);ctx.fillStyle='rgba(8,16,18,.7)';ctx.fillRect(p.x-25,p.y-37,50,3);ctx.fillStyle='#e27163';ctx.fillRect(p.x-25,p.y-37,50*Math.max(0,e.hp/e.maxHp),3)}}}));drawables.push({z:player.z,fn:()=>drawCharacter(player.x,player.z,'#4f958c','player')});drawables.sort((a,b)=>a.z-b.z).forEach(o=>o.fn());
-    for(const ef of effects){let p=screen(ef.x,ef.z),progress=1-ef.t/(ef.max||1),radius=15+progress*55;ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,ef.t*1.4));ctx.strokeStyle=ef.color;ctx.fillStyle=ef.color+'33';ctx.lineWidth=2;if(ef.type==='slash'){ctx.beginPath();ctx.arc(p.x,p.y-20,24,-1.3,.8);ctx.stroke()}else if(ef.type==='projectile'){ctx.beginPath();ctx.arc(p.x,p.y-18,radius*.4,0,7);ctx.fill();ctx.stroke()}else{ctx.beginPath();ctx.ellipse(p.x,p.y,radius,radius*.38,0,0,7);ctx.stroke();if(ef.type==='ultimate'||ef.type==='ring')ctx.beginPath(),ctx.ellipse(p.x,p.y,radius*.7,radius*.28,0,0,7),ctx.stroke()}ctx.restore()}
-    if(player.attack>0){let p=screen(player.x,player.z);ctx.strokeStyle='rgba(248,231,177,.8)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(p.x,p.y-20,27,-.9+player.faceX*.2,1.5+player.faceZ*.2);ctx.stroke()}
+  function render(t){
+    if(!renderer)init3D();
+    const target=new THREE.Vector3(player.x,2.2,player.z);
+    const desired=new THREE.Vector3(player.x+13,12,player.z+16);camera.position.lerp(desired,.07);camera.lookAt(target);
+    syncWorldObjects();
+    if(playerMesh){playerMesh.rotation.y=Math.atan2(player.faceX,player.faceZ);playerMesh.visible=!(!started&&false)}
+    enemyMeshes.forEach((m,e)=>{m.visible=enemies.includes(e);if(e.hit>0)m.rotation.z=Math.sin(t*.02)*.12;else m.rotation.z=0});
+    for(const ef of effectMeshes){scene.remove(ef)}effectMeshes=[];
+    for(const ef of effects){const ring=new THREE.Mesh(new THREE.RingGeometry(.5,1.2,20),new THREE.MeshBasicMaterial({color:ef.color,transparent:true,opacity:.55,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.set(ef.x,.84,ef.z);scene.add(ring);effectMeshes.push(ring)}
+    renderer.render(scene,camera);
   }
   function interact(){if(!started)return;let nd=Math.hypot(npc.x-player.x,npc.z-player.z),bd=Math.hypot(boat.x-player.x,boat.z-player.z);if(nd<3){openModal('quests');return}if(bd<3){travel();return}toast('Acércate al Maestro o al barco para interactuar')}
   function travel(){const next=(save.island+1)%islands.length,need=islands[next].unlock;if(save.level<need){toast(`Se requiere nivel ${need} para navegar a ${islands[next].name}`);return}save.island=next;player.x=0;player.z=4;save.questKills=0;spawnEnemies();updateUI();persist();toast(`Has llegado a ${islands[next].name}`)}
