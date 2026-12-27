@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#0a1720" />
+  <title>ISLAS DEL DESTINO — RPG</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="world" aria-label="Mundo del juego"></canvas>
+    <div class="vignette"></div>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Islas del Destino"><span class="brand-mark">✦</span><span>ISLAS <b>DEL DESTINO</b><small>AVENTURA • RPG</small></span></a>
+      <div class="island-label"><span class="ping"></span><div><small>UBICACIÓN ACTUAL</small><strong id="island-name">COSTA DEL AMANECER</strong></div></div>
+      <div class="top-actions"><button class="icon-btn" id="sound-toggle" aria-label="Sonido">♫</button><button class="icon-btn" id="help-btn" aria-label="Ayuda">?</button><div class="avatar">A</div></div>
+    </header>
+
+    <section class="player-card panel">
+      <div class="player-head"><div class="portrait">⚔</div><div><strong>Viajero</strong><small id="rank-label">NIVEL 1 · NOVATO</small></div><span class="level-pill" id="level-pill">01</span></div>
+      <div class="stat-line"><span>❤️ <b id="hp-text">120 / 120</b></span><span>⚡ <b id="energy-text">80 / 80</b></span></div>
+      <div class="meter hp"><i id="hp-bar"></i></div><div class="meter energy"><i id="energy-bar"></i></div>
+      <div class="xp-row"><span>EXPERIENCIA</span><span id="xp-text">0 / 100</span></div><div class="meter xp"><i id="xp-bar"></i></div>
+      <div class="wallet"><span>◈ <b id="money-text">250</b></span><span>✦ <b id="shard-text">0</b></span></div>
+    </section>
+
+    <section class="quest-card panel"><div class="quest-title"><span class="quest-icon">⚑</span><div><small>ENCARGO ACTIVO</small><strong id="quest-name">Primeros pasos</strong></div><button class="tiny-btn" id="quest-open">↗</button></div><p id="quest-desc">Derrota 3 cangrejos de arena para demostrar tu valor.</p><div class="quest-progress"><span id="quest-count">0 / 3</span><div class="meter"><i id="quest-bar"></i></div><b>+120 XP</b></div></section>
+
+    <div class="world-hint"><span class="keycap">E</span> <span id="nearby-hint">Explora la costa</span></div>
+
+    <section class="island-card panel"><div class="island-art" id="island-art">☼</div><div><small>ISLA 01 · ZONA SEGURA</small><strong id="island-card-name">Costa del Amanecer</strong><span id="island-level">Niveles 1—30</span></div><button id="travel-btn" class="travel-btn" aria-label="Viajar en barco">➜</button></section>
+
+    <nav class="utility-nav" aria-label="Menú principal">
+      <button data-panel="inventory"><span>▤</span>Inventario<kbd>B</kbd></button><button data-panel="stats"><span>♧</span>Estadísticas<kbd>P</kbd></button><button data-panel="quests"><span>⚑</span>Misiones<kbd>J</kbd></button><button data-panel="shop"><span>◈</span>Tienda<kbd>M</kbd></button>
+    </nav>
+
+    <div class="combat-hud"><div class="combo-display" id="combo-display"><b>01</b><span>GOLPES</span></div><button class="dodge-btn action-btn" id="dodge-btn"><span>➤</span><small>ESQUIVAR</small><kbd>SHIFT</kbd><i class="cooldown"></i></button><button class="block-btn action-btn" id="block-btn"><span>◈</span><small>BLOQUEAR</small><kbd>G</kbd><i class="cooldown"></i></button></div>
+
+    <div class="skill-bar">
+      <div class="fruit-chip"><span>◉</span><div><small>FRUTA EQUIPADA</small><b id="fruit-label">MOSQUITO</b></div><button id="fruit-switch" title="Cambiar fruta">⌄</button></div>
+      <button class="skill" data-skill="Z"><span class="skill-icon">◉</span><kbd>Z</kbd><small id="skill-z">Picadura</small><i class="cooldown"></i></button>
+      <button class="skill" data-skill="X"><span class="skill-icon">➤</span><kbd>X</kbd><small id="skill-x">Embestida</small><i class="cooldown"></i></button>
+      <button class="skill" data-skill="C"><span class="skill-icon">✹</span><kbd>C</kbd><small id="skill-c">Enjambre</small><i class="cooldown"></i></button>
+      <button class="skill ultimate" data-skill="V"><span class="skill-icon">✦</span><kbd>V</kbd><small id="skill-v">Metamorfosis</small><i class="cooldown"></i></button>
+    </div>
+
+    <div class="mobile-controls"><div class="dpad"><button data-move="up">▲</button><button data-move="left">◀</button><button data-move="down">▼</button><button data-move="right">▶</button></div><button id="mobile-attack" class="mobile-attack">⚔<small>ATACAR</small></button></div>
+
+    <div class="toast" id="toast"></div>
+    <div class="modal-backdrop" id="modal-backdrop"><section class="modal panel" id="modal"><button class="close-btn" id="modal-close">×</button><div id="modal-content"></div></section></div>
+    <div class="start-overlay" id="start-overlay"><div class="start-card"><div class="start-logo">✦</div><p class="eyebrow">TU LEYENDA COMIENZA AQUÍ</p><h1>ISLAS<br/><em>DEL DESTINO</em></h1><p class="start-copy">Un mundo por descubrir. Un poder por despertar.</p><button id="start-btn" class="primary-btn">COMENZAR AVENTURA <span>→</span></button><div class="start-foot">WASD / FLECHAS PARA MOVERSE <span>•</span> ESPACIO PARA ATACAR</div></div></div>
+    <div class="help-tooltip" id="help-tooltip"><b>Controles</b><span>WASD / flechas · mover</span><span>Espacio · ataque básico</span><span>Z X C V · habilidades</span><span>Shift · esquivar · G · bloquear</span></div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
